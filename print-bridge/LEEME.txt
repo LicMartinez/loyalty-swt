@@ -1,0 +1,51 @@
+PRINT BRIDGE — PC del staff (equipo en blanco)
+
+Esta carpeta es lo UNICO del proyecto que va en la caja del local.
+No se instala Git, ni Visual Studio, ni el resto del repo.
+
+--------------------------------
+Que lleva esta PC
+--------------------------------
+1. Las impresoras ya instaladas en Windows (COVER, TIQUETE, BARRA, etc.).
+2. Chrome o Edge (viene con Windows).
+3. Node.js LTS, una sola vez: https://nodejs.org
+   Instalar, siguiente, siguiente. No hace falta marcar nada extra.
+4. Esta carpeta "print-bridge" (copiada por USB, red o zip).
+
+NO hace falta Git ni librerias del portal. El staff se abre en:
+  https://loyalty-staff.vercel.app
+
+--------------------------------
+Instalacion (10 minutos)
+--------------------------------
+1. Instala Node.js LTS si "node -v" no funciona en cmd.
+2. Copia esta carpeta a, por ejemplo:
+     C:\PrintBridge
+3. Doble clic en INSTALAR.bat (deja la ventana abierta).
+4. Abre https://127.0.0.1:4001 → Avanzado → Continuar.
+   Debe decir Print Bridge OK.
+5. Doble clic en CONFIAR-CERTIFICADO.bat y acepta el aviso de Windows.
+6. Cierra Chrome/Edge POR COMPLETO y vuelve a loyalty-staff.vercel.app
+7. Configurar impresoras → Windows → Usar COVER / TIQUETE / BARRA.
+
+La ventana de INSTALAR.bat o INICIO.bat debe quedar abierta
+mientras se imprime. Si se cierra, no hay impresion.
+
+--------------------------------
+Dejarlo permanente (opcional)
+--------------------------------
+Clic derecho en cmd → Ejecutar como administrador:
+
+  cd C:\PrintBridge
+  node install-service.js
+
+Servicio "PrintBridge" en services.msc. Se inicia con Windows.
+
+--------------------------------
+Si no imprime
+--------------------------------
+- Print Bridge no esta corriendo.
+- Ves Print Bridge OK en una pestana pero el staff dice que no conecta:
+  falta CONFIAR-CERTIFICADO.bat y cerrar Chrome por completo.
+- Se puso la IP de la impresora como URL del puente.
+  El puente es siempre https://127.0.0.1:4001 en esta PC.

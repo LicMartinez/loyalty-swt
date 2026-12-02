@@ -203,9 +203,10 @@ const PrinterConfig = ({ onClose }) => {
                     </div>
                     {!bridgeStatus.ok && !bridgeStatus.checking && (
                         <p className="text-muted" style={{ fontSize: '0.75rem', marginBottom: 12, lineHeight: 1.45 }}>
-                            En esta PC: abre la carpeta <code>print-bridge</code>, ejecuta <code>INICIO.bat</code>
-                            y acepta el aviso de <code>{DEFAULT_BRIDGE_URL}</code>. Print Bridge es el puente;
-                            la impresora COVER sigue siendo la de Windows.
+                            Si en otra pestaña ya ves <code>Print Bridge OK</code>, el puente está bien:
+                            Chrome bloquea el portal de internet hacia esta PC. Ejecuta
+                            {' '}<code>CONFIAR-CERTIFICADO.bat</code>, cierra Chrome por completo y vuelve a entrar.
+                            Si pide permiso de red local, acéptalo.
                         </p>
                     )}
 

@@ -13,13 +13,27 @@ const path = require('path');
 const { listWindowsPrinters, printRawToWindowsPrinter, findListedPrinter } = require('./windows-print');
 
 const PORT = parseInt(process.env.PRINT_BRIDGE_PORT) || 4001;
+const CERT_VERSION = '2';
+
+function lanIps() {
+    const os = require('os');
+    const ips = [];
+    for (const addrs of Object.values(os.networkInterfaces() || {})) {
+        for (const i of addrs || []) {
+            if (i.family === 'IPv4' && !i.internal) ips.push(i.address);
+        }
+    }
+    return ips;
+}
 
 async function getCerts() {
     const certDir = path.join(__dirname, '.certs');
     const keyPath = path.join(certDir, 'key.pem');
     const certPath = path.join(certDir, 'cert.pem');
+    const versionPath = path.join(certDir, 'version');
+    const currentVersion = fs.existsSync(versionPath) ? fs.readFileSync(versionPath, 'utf8').trim() : '';
 
-    if (fs.existsSync(keyPath) && fs.existsSync(certPath)) {
+    if (fs.existsSync(keyPath) && fs.existsSync(certPath) && currentVersion === CERT_VERSION) {
         console.log('[cert] Usando certificado existente.');
         return { key: fs.readFileSync(keyPath, 'utf8'), cert: fs.readFileSync(certPath, 'utf8') };
     }
@@ -27,12 +41,35 @@ async function getCerts() {
     if (!fs.existsSync(certDir)) fs.mkdirSync(certDir);
 
     const selfsigned = require('selfsigned');
-    const attrs = [{ name: 'commonName', value: 'PrintBridge' }];
-    const pems = await selfsigned.generate(attrs, { days: 365, keySize: 2048 });
+    const altNames = [
+        { type: 2, value: 'localhost' },
+        { type: 2, value: 'printbridge.local' },
+        { type: 7, ip: '127.0.0.1' },
+        ...lanIps().map((ip) => ({ type: 7, ip })),
+    ];
+    const pems = await selfsigned.generate(
+        [
+            { name: 'commonName', value: 'localhost' },
+            { name: 'organizationName', value: 'SW Loyalty Print Bridge' },
+        ],
+        {
+            days: 3650,
+            keySize: 2048,
+            algorithm: 'sha256',
+            extensions: [
+                { name: 'basicConstraints', cA: true },
+                {
+                    name: 'subjectAltName',
+                    altNames,
+                },
+            ],
+        }
+    );
 
     fs.writeFileSync(keyPath, pems.private);
     fs.writeFileSync(certPath, pems.cert);
-    console.log('[cert] Certificado generado.');
+    fs.writeFileSync(versionPath, CERT_VERSION);
+    console.log('[cert] Certificado nuevo (localhost + 127.0.0.1). Ejecuta CONFIAR-CERTIFICADO.bat');
     return { key: pems.private, cert: pems.cert };
 }
 
@@ -105,7 +142,9 @@ async function main() {
     const server = https.createServer(certs, async (req, res) => {
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Access-Control-Request-Private-Network');
+        res.setHeader('Access-Control-Allow-Private-Network', 'true');
+        res.setHeader('Access-Control-Allow-Local-Network', 'true');
 
         if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
 

@@ -107,32 +107,49 @@ export function bridgeBaseUrl(config) {
     return sanitizeBridgeUrl(raw, config?.printers || []);
 }
 
+const BRIDGE_FETCH_OPTS = { mode: 'cors', targetAddressSpace: 'loopback' };
+
+function bridgeFetch(url, options = {}) {
+    return fetch(url, { ...BRIDGE_FETCH_OPTS, ...options });
+}
+
+async function requestLoopbackPermission() {
+    if (!navigator.permissions?.query) return;
+    for (const name of ['local-network-access', 'local-network']) {
+        try {
+            await navigator.permissions.query({ name });
+        } catch {
+            /* el navegador no declara este permiso */
+        }
+    }
+}
+
+const BRIDGE_BLOCKED_MSG =
+    'Print Bridge está corriendo, pero Chrome bloquea Vercel hacia 127.0.0.1. En esa PC ejecuta CONFIAR-CERTIFICADO.bat, cierra Chrome por completo y vuelve a entrar. Si aparece un permiso de red local, acéptalo.';
+
 /**
  * Comprueba si Print Bridge responde en esta PC (HTTPS :4001).
  * Si falla, casi siempre es: el proceso no está corriendo o el certificado self-signed no se aceptó.
  */
 export async function checkPrintBridge(config) {
     const url = bridgeBaseUrl(config);
+    await requestLoopbackPermission();
     try {
-        const res = await fetch(`${url}/`, { method: 'GET' });
+        const res = await bridgeFetch(`${url}/`, { method: 'GET' });
         if (!res.ok) {
             return { ok: false, url, error: `Print Bridge respondió HTTP ${res.status}` };
         }
         const data = await res.json().catch(() => ({}));
         return { ok: true, url, data };
     } catch {
-        return {
-            ok: false,
-            url,
-            error: `No se pudo conectar a ${url}. Arranca Print Bridge en esta PC y abre esa URL para aceptar el certificado.`,
-        };
+        return { ok: false, url, error: BRIDGE_BLOCKED_MSG };
     }
 }
 
 export async function listWindowsPrinters(config) {
     const url = bridgeBaseUrl(config);
     try {
-        const res = await fetch(`${url}/windows-printers`);
+        const res = await bridgeFetch(`${url}/windows-printers`);
         const body = await res.json().catch(() => ({}));
         if (!res.ok) {
             return { ok: false, url, printers: [], error: body.error || `HTTP ${res.status}` };
@@ -143,7 +160,7 @@ export async function listWindowsPrinters(config) {
             ok: false,
             url,
             printers: [],
-            error: `Print Bridge no responde en ${url}. En esta PC ejecuta print-bridge\\INICIO.bat y acepta el certificado.`,
+            error: BRIDGE_BLOCKED_MSG,
         };
     }
 }
@@ -153,7 +170,7 @@ export async function probePrinter(config, printer) {
     const url = bridgeBaseUrl(config);
     if (!printer?.ip) return { ok: false, error: 'Falta la IP de la impresora' };
     try {
-        const res = await fetch(`${url}/probe`, {
+        const res = await bridgeFetch(`${url}/probe`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ip: printer.ip, port: printer.port || 9100 }),
@@ -435,7 +452,7 @@ async function printViaWindows(ticketData, config, printerIndex, target = 'bar')
             if (!printerName) throw new Error('Falta el nombre de la impresora de Windows');
             let response;
             try {
-                response = await fetch(`${bridgeUrl}/print-windows`, {
+                response = await bridgeFetch(`${bridgeUrl}/print-windows`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -508,7 +525,7 @@ async function printViaNetwork(ticketData, config, printerIndex, target = 'bar')
             if (!printer || !printer.ip) throw new Error('La impresora no tiene IP');
             let response;
             try {
-                response = await fetch(`${bridgeUrl.replace(/\/$/, '')}/print`, {
+                response = await bridgeFetch(`${bridgeUrl.replace(/\/$/, '')}/print`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({

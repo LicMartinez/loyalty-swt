@@ -323,9 +323,10 @@ Config local en `PrinterConfig` (no es el CRUD de Admin → Impresoras).
 
 | Método | Uso |
 |--------|-----|
-| Browser | `window.print()` — iOS/iPad **o Windows** (elige COVER en el diálogo del sistema) |
+| **Windows** | Print Bridge lista las impresoras del spooler (`GET /windows-printers`). El staff pulsa **Usar** en COVER. El puente manda RAW al nombre de Windows (o TCP :9100 si el puerto es IP). |
+| Browser | `window.print()` — iOS/iPad **o** diálogo de Windows |
 | Serial | Web Serial USB ESC/POS — Chrome desktop |
-| Network | HTTPS al **Print Bridge** `:4001` (en la misma PC: `https://127.0.0.1:4001`) → TCP :9100. El certificado self-signed hay que aceptarlo una vez. |
+| Network | HTTPS al **Print Bridge** `:4001` (`https://127.0.0.1:4001`, nunca la IP de la impresora) → TCP :9100 |
 
 Cada impresora IP tiene rol:
 
@@ -409,9 +410,11 @@ Proceso **en la PC del local**, no en Vercel. El iPad llama HTTPS `:4001`; el br
 
 | Método | Ruta | Body |
 |--------|------|------|
-| GET | `/` | Health `{ status, port }` |
+| GET | `/` | Health `{ status, port, platform }` |
+| GET | `/windows-printers` | Lista del spooler Windows `{ name, hostAddress, portName }` |
 | POST | `/probe` | `{ ip, port }` — abre TCP y cierra, sin imprimir |
-| POST | `/print` | `{ ip, port, data }` ESC/POS |
+| POST | `/print` | `{ ip, port, data }` ESC/POS por TCP |
+| POST | `/print-windows` | `{ printerName, data, ip?, port? }` — TCP si hay IP del puerto; si no, spooler RAW |
 
 Puerto: `PRINT_BRIDGE_PORT` (default **4001**). Certificado self-signed en `print-bridge/.certs/`.  
 Servicio Windows: `install-service.js` / `uninstall-service.js`.

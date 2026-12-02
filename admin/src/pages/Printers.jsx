@@ -106,9 +106,9 @@ const Printers = () => {
           (por ejemplo COVER en <code>192.168.0.10:9100</code>). Para imprimir de verdad en Windows:
         </p>
         <ul style={{ margin: '10px 0 0', paddingLeft: 20, lineHeight: 1.5 }}>
-          <li>Configura las IPs en el <strong>portal Staff</strong> → Configurar impresoras (se guarda en esta PC).</li>
-          <li>Deja corriendo Print Bridge en la misma PC (<code>print-bridge</code>, puerto 4001) y acepta el certificado.</li>
-          <li>O usa el método <strong>Navegador / Windows</strong> y elige la impresora COVER ya instalada.</li>
+          <li>En el <strong>portal Staff</strong> de esta PC: método <strong>Windows</strong> → pulsa <strong>Usar</strong> en COVER (u otra instalada).</li>
+          <li>Deja Print Bridge corriendo (<code>print-bridge\\INICIO.bat</code>) y acepta <code>https://127.0.0.1:4001</code>.</li>
+          <li>No pongas la IP de la impresora como URL del puente: esa es COVER, no Print Bridge.</li>
         </ul>
       </div>
 

@@ -18,7 +18,7 @@ Programa de lealtad digital multi-tenant para negocios (piloto: **PANEM**, slug 
 - Impresión térmica (Print Bridge local + catálogo de impresoras en BD)
 - Portal de beneficios del cliente (link desde Wallet)
 - Branding de tarjeta Wallet por tenant (Admin → Configuración)
-- Staff PC: impresoras IP (barra vs cover), boletos de cover, loop de branding en kiosco
+- Staff PC: impresoras de Windows por nombre (COVER), IPs barra vs cover, boletos de cover, loop de branding en kiosco
 
 ---
 

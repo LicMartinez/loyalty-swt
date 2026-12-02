@@ -1,20 +1,49 @@
 /**
  * Módulo de impresión térmica POS
  * Soporta:
- * - Impresión vía navegador (window.print) - compatible con cualquier impresora
- * - Web Serial API (conexión USB directa) - para impresoras ESC/POS
- * - Impresión vía IP (red) - para impresoras de red
+ * - Impresora de Windows (nombre del spooler vía Print Bridge)
+ * - Impresión vía navegador (window.print)
+ * - Web Serial API (USB ESC/POS)
+ * - Impresión vía IP (red) — Print Bridge → TCP :9100
  */
 
-// Configuración guardada en localStorage
 const PRINTER_CONFIG_KEY = 'printer_config';
 
-const DEFAULT_BRIDGE_URL = 'https://127.0.0.1:4001';
+export const DEFAULT_BRIDGE_URL = 'https://127.0.0.1:4001';
+
+export function isWindowsDesktop() {
+    if (typeof navigator === 'undefined') return false;
+    return /Windows/i.test(navigator.userAgent) && !/iPad|iPhone|iPod/.test(navigator.userAgent);
+}
+
+export function printerIsConfigured(p) {
+    return !!(p && (p.windowsName || p.ip));
+}
+
+function hostOf(url) {
+    try {
+        return new URL(url).hostname;
+    } catch {
+        return '';
+    }
+}
+
+/** Si pegaron la IP de la impresora como Print Bridge, volvemos a localhost. */
+export function sanitizeBridgeUrl(url, printers = []) {
+    const fallback = DEFAULT_BRIDGE_URL;
+    if (!url) return fallback;
+    const host = hostOf(url);
+    if (!host) return fallback;
+    if (host === '127.0.0.1' || host === 'localhost' || host === '::1') return url.replace(/\/$/, '');
+    const printerHosts = (printers || []).map((p) => p.ip).filter(Boolean);
+    if (printerHosts.includes(host)) return fallback;
+    return url.replace(/\/$/, '');
+}
 
 export function getPrinterConfig() {
     const saved = localStorage.getItem(PRINTER_CONFIG_KEY);
     const defaults = {
-        method: 'network',
+        method: isWindowsDesktop() ? 'windows' : 'network',
         networkIp: '',
         networkPort: 9100,
         paperWidth: 80,
@@ -27,12 +56,19 @@ export function getPrinterConfig() {
         const printers = (parsed.printers || []).map((p) => ({
             ...p,
             role: p.role === 'cover' ? 'cover' : 'bar',
+            windowsName: p.windowsName || '',
         }));
+        const printBridgeUrl = sanitizeBridgeUrl(parsed.printBridgeUrl || DEFAULT_BRIDGE_URL, printers);
+        let method = parsed.method || defaults.method;
+        if (isWindowsDesktop() && method === 'network' && !printers.some((p) => p.ip) && printers.some((p) => p.windowsName)) {
+            method = 'windows';
+        }
         return {
             ...defaults,
             ...parsed,
             printers,
-            printBridgeUrl: parsed.printBridgeUrl || DEFAULT_BRIDGE_URL,
+            method,
+            printBridgeUrl,
         };
     } catch {
         return defaults;
@@ -54,12 +90,12 @@ function brandName(ticketData) {
 export function printersForTarget(config, target = 'bar') {
     const printers = config.printers || [];
     if (target === 'cover') {
-        const exclusive = printers.filter((p) => p.role === 'cover' && p.ip);
+        const exclusive = printers.filter((p) => p.role === 'cover' && printerIsConfigured(p));
         return exclusive.slice(0, 1);
     }
-    const bar = printers.filter((p) => p.role !== 'cover' && p.ip);
+    const bar = printers.filter((p) => p.role !== 'cover' && printerIsConfigured(p));
     if (bar.length) return bar;
-    return printers.filter((p) => p.ip);
+    return printers.filter(printerIsConfigured);
 }
 
 export function savePrinterConfig(config) {
@@ -67,7 +103,8 @@ export function savePrinterConfig(config) {
 }
 
 export function bridgeBaseUrl(config) {
-    return (config?.printBridgeUrl || localStorage.getItem('print_bridge_url') || DEFAULT_BRIDGE_URL).replace(/\/$/, '');
+    const raw = config?.printBridgeUrl || localStorage.getItem('print_bridge_url') || DEFAULT_BRIDGE_URL;
+    return sanitizeBridgeUrl(raw, config?.printers || []);
 }
 
 /**
@@ -88,6 +125,25 @@ export async function checkPrintBridge(config) {
             ok: false,
             url,
             error: `No se pudo conectar a ${url}. Arranca Print Bridge en esta PC y abre esa URL para aceptar el certificado.`,
+        };
+    }
+}
+
+export async function listWindowsPrinters(config) {
+    const url = bridgeBaseUrl(config);
+    try {
+        const res = await fetch(`${url}/windows-printers`);
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            return { ok: false, url, printers: [], error: body.error || `HTTP ${res.status}` };
+        }
+        return { ok: true, url, printers: Array.isArray(body.printers) ? body.printers : [] };
+    } catch {
+        return {
+            ok: false,
+            url,
+            printers: [],
+            error: `Print Bridge no responde en ${url}. En esta PC ejecuta print-bridge\\INICIO.bat y acepta el certificado.`,
         };
     }
 }
@@ -277,6 +333,9 @@ export async function printRedemptionTicket(ticketData, printerIndexOrOpts, conf
         case 'serial':
             await printViaSerial(ticketData);
             break;
+        case 'windows':
+            await printViaWindows(ticketData, config, printerIndex, target);
+            break;
         case 'network':
             await printViaNetwork(ticketData, config, printerIndex, target);
             break;
@@ -350,6 +409,64 @@ async function printViaSerial(ticketData) {
     }
 }
 
+function selectedPrinters(config, printerIndex, target) {
+    const printers = config.printers || [];
+    if (printerIndex !== undefined) {
+        return printers[printerIndex] ? [printers[printerIndex]] : [];
+    }
+    return printersForTarget({ printers }, target);
+}
+
+async function printViaWindows(ticketData, config, printerIndex, target = 'bar') {
+    const targetPrinters = selectedPrinters(config, printerIndex, target);
+    if (!targetPrinters.length) {
+        alert(target === 'cover'
+            ? 'No hay una impresora de cover. En Configurar Impresoras elige COVER (u otra instalada en Windows) y márcala como Cover.'
+            : 'No hay impresoras de Windows configuradas. Ábrela en Configurar Impresoras y pulsa Usar.');
+        return;
+    }
+
+    const bridgeUrl = bridgeBaseUrl(config);
+    const escposData = generateESCPOS(ticketData);
+
+    const results = await Promise.allSettled(
+        targetPrinters.map(async (printer) => {
+            const printerName = printer.windowsName || printer.name;
+            if (!printerName) throw new Error('Falta el nombre de la impresora de Windows');
+            let response;
+            try {
+                response = await fetch(`${bridgeUrl}/print-windows`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        printerName,
+                        ip: printer.ip || undefined,
+                        port: printer.port || 9100,
+                        data: escposData,
+                    }),
+                });
+            } catch {
+                throw new Error(
+                    `Print Bridge no responde en ${bridgeUrl}. Ejecuta print-bridge\\INICIO.bat en esta PC y acepta el certificado.`
+                );
+            }
+            if (!response.ok) {
+                const err = await response.json().catch(() => ({}));
+                throw new Error(err.error || `Error imprimiendo en ${printerName}`);
+            }
+        })
+    );
+
+    const failures = results.filter((r) => r.status === 'rejected');
+    if (failures.length > 0 && failures.length === targetPrinters.length) {
+        const reason = failures[0]?.reason?.message || 'No se pudo imprimir en Windows';
+        const useBrowser = confirm(`${reason}\n\n¿Abrir el diálogo de impresión de Windows?`);
+        if (useBrowser) printViaBrowser(ticketData);
+    } else if (failures.length > 0) {
+        console.warn('Algunas impresoras de Windows fallaron:', failures);
+    }
+}
+
 /**
  * Impresión vía red (IP directa al puerto raw de la impresora)
  * Usa el Print Bridge local para enviar comandos TCP a las impresoras.
@@ -376,12 +493,7 @@ async function printViaNetwork(ticketData, config, printerIndex, target = 'bar')
         return;
     }
 
-    let targetPrinters;
-    if (printerIndex !== undefined) {
-        targetPrinters = printers[printerIndex] ? [printers[printerIndex]] : [];
-    } else {
-        targetPrinters = printersForTarget({ printers }, target);
-    }
+    const targetPrinters = selectedPrinters({ printers }, printerIndex, target);
 
     if (!targetPrinters.length) {
         alert(target === 'cover'

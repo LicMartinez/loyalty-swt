@@ -33,19 +33,22 @@ const CoverDispatch = ({ onClose }) => {
         setError('');
         setOkMsg('');
         setPrintingId(product.id);
+        setOkMsg('Enviando a impresora…');
         try {
             await axios.post(`${API_URL}/cover-products/${product.id}/dispatch`, {
                 tenant_slug: tenantSlug,
                 printed_by: 'Staff',
             });
-            await printRedemptionTicket({
+            printRedemptionTicket({
                 ticketKind: 'cover',
                 brandName,
                 perkName: product.name,
                 perkDescription: product.description,
                 customerName: '1 ACCESO',
                 redeemedAt: new Date().toISOString(),
-            }, { target: 'cover' });
+            }, { target: 'cover' }).catch((err) => {
+                setError(err.message || 'Error al imprimir cover');
+            });
             setOkMsg(`Impreso: ${product.name}`);
             setTimeout(() => setOkMsg(''), 2500);
         } catch (err) {

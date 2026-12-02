@@ -457,8 +457,6 @@ async function printViaWindows(ticketData, config, printerIndex, target = 'bar')
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         printerName,
-                        ip: printer.ip || undefined,
-                        port: printer.port || 9100,
                         data: escposData,
                     }),
                 });

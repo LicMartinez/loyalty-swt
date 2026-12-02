@@ -10,7 +10,7 @@ const https = require('https');
 const net = require('net');
 const fs = require('fs');
 const path = require('path');
-const { listWindowsPrinters, printRawToWindowsPrinter, findListedPrinter } = require('./windows-print');
+const { listWindowsPrinters, printRawToWindowsPrinter, warmRawPrinter } = require('./windows-print');
 
 const PORT = parseInt(process.env.PRINT_BRIDGE_PORT) || 4001;
 const CERT_VERSION = '2';
@@ -76,7 +76,7 @@ async function getCerts() {
 function sendToPrinter(ip, port, data) {
     return new Promise((resolve, reject) => {
         const client = new net.Socket();
-        client.setTimeout(5000);
+        client.setTimeout(1200);
         const payload = Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'latin1');
         client.connect(port || 9100, ip, () => {
             client.write(payload, () => { client.end(); resolve(); });
@@ -117,23 +117,9 @@ function pathnameOf(req) {
     return (req.url || '/').split('?')[0];
 }
 
-async function printToWindowsNamed(printerName, data, fallbackIp, fallbackPort) {
-    const listed = process.platform === 'win32' ? await listWindowsPrinters() : [];
-    const found = findListedPrinter(listed, printerName);
-    const ip = fallbackIp || found?.hostAddress;
-    const port = fallbackPort || 9100;
-
-    if (ip) {
-        try {
-            await sendToPrinter(ip, port, data);
-            return { via: 'tcp', ip, port, printerName: found?.name || printerName };
-        } catch (tcpErr) {
-            console.warn(`[windows] TCP ${ip}:${port} fallo (${tcpErr.message}), intento spooler RAW`);
-        }
-    }
-
-    await printRawToWindowsPrinter(found?.name || printerName, data);
-    return { via: 'spooler', printerName: found?.name || printerName, ip: ip || null };
+async function printToWindowsNamed(printerName, data) {
+    await printRawToWindowsPrinter(printerName, data);
+    return { via: 'spooler', printerName };
 }
 
 async function main() {
@@ -175,13 +161,13 @@ async function main() {
             }
 
             if (req.method === 'POST' && pathname === '/print-windows') {
-                const { printerName, data, ip, port } = JSON.parse((await readBody(req)) || '{}');
+                const { printerName, data } = JSON.parse((await readBody(req)) || '{}');
                 if (!printerName || data == null) {
                     json(res, 400, { error: 'printerName y data son requeridos' });
                     return;
                 }
-                const result = await printToWindowsNamed(printerName, data, ip, port);
-                console.log(`[OK windows] → ${result.printerName} (${result.via}${result.ip ? ' ' + result.ip : ''})`);
+                const result = await printToWindowsNamed(printerName, data);
+                console.log(`[OK windows] → ${result.printerName} (${result.via})`);
                 json(res, 200, { success: true, ...result });
                 return;
             }
@@ -213,6 +199,7 @@ async function main() {
             .forEach(i => console.log(`   iPad: https://${i.address}:${PORT}/`));
         console.log(`   Esta PC: https://127.0.0.1:${PORT}/  (acepta el certificado)`);
         console.log(`   Impresoras de Windows: GET /windows-printers\n`);
+        if (process.platform === 'win32') warmRawPrinter();
     });
 }
 
